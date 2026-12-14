@@ -1,0 +1,1523 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Карта БС МТС — ПУЛ10</title>
+
+<script src="https://api-maps.yandex.ru/2.1/?lang=ru_RU"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+
+<style>
+body{margin:0;font-family:Arial,sans-serif}
+#map{width:100vw;height:100vh}
+
+.panel{
+ position:fixed;top:10px;right:10px;z-index:1000;
+ background:#fff;padding:15px;border-radius:8px;
+ box-shadow:0 2px 10px #0003;max-width:320px
+}
+
+.stat{margin:5px 0;font-size:13px}
+
+.legend{
+ position:fixed;bottom:10px;left:10px;z-index:1000;
+ background:#fff;padding:10px;border-radius:8px;
+ box-shadow:0 2px 10px #0003;font-size:12px
+}
+
+.legend-item{display:flex;align-items:center;margin:4px 0}
+.dot{width:12px;height:12px;border-radius:50%;margin-right:8px}
+
+button{
+ padding:8px;margin:4px 0;border:0;border-radius:4px;
+ cursor:pointer;font-weight:bold
+}
+
+.btn-blue{background:#2196F3;color:#fff}
+.btn-admin{background:#9c27b0;color:#fff}
+.btn-admin.on{background:#4CAF50}
+
+.modal{
+ display:none;position:fixed;inset:0;background:#0009;
+ z-index:9999;align-items:center;justify-content:center
+}
+
+.modal.on{display:flex}
+
+.box{
+ background:#fff;width:min(520px,92vw);max-height:90vh;
+ overflow:auto;padding:22px;border-radius:10px
+}
+
+.box input,.box textarea{
+ width:100%;box-sizing:border-box;padding:9px;margin:5px 0 12px
+}
+
+.history{
+ background:#f5f5f5;padding:8px;border-radius:5px;
+ margin:6px 0;font-size:13px
+}
+
+.action{width:100%;color:#fff}
+.yellow{background:#ff9800;color:#111}
+.green{background:#4CAF50}
+.red{background:#f44336}
+.gray{background:#777}
+</style>
+</head>
+
+<body>
+
+<div id="map"></div>
+
+<div class="panel">
+<h3>📍 Карта БС МТС — ПУЛ10</h3>
+
+<div class="stat">
+Всего: <b id="total">0</b>
+</div>
+
+<div class="stat" style="color:#2196F3">
+🔵 Новые: <b id="nnew">0</b>
+</div>
+
+<div class="stat" style="color:#ff9800">
+🟡 В работе: <b id="nwork">0</b>
+</div>
+
+<div class="stat" style="color:#f44336">
+🔴 Проблемные: <b id="nproblem">0</b>
+</div>
+
+<div class="stat" style="color:#4CAF50">
+🟢 Выполнено: <b id="ndone">0</b>
+</div>
+
+<div id="loadStatus" class="stat" role="status">Загрузка БС…</div>
+
+<hr>
+
+<button class="btn-admin" id="adminBtn" onclick="toggleAdmin()">
+🔑 Войти как админ
+</button>
+
+<button class="btn-blue" onclick="resetView()">
+🗺️ Сбросить вид
+</button>
+</div>
+
+
+<div class="legend">
+
+<div class="legend-item">
+<div class="dot" style="background:#2196F3"></div>
+Новая
+</div>
+
+<div class="legend-item">
+<div class="dot" style="background:#ff9800"></div>
+В работе
+</div>
+
+<div class="legend-item">
+<div class="dot" style="background:#f44336"></div>
+Проблемная
+</div>
+
+<div class="legend-item">
+<div class="dot" style="background:#4CAF50"></div>
+Выполнено
+</div>
+
+</div>
+
+
+<div class="modal" id="modal">
+<div class="box">
+
+<h2 id="title">БС</h2>
+
+<div id="info"></div>
+<div id="actions"></div>
+
+<h3>История</h3>
+<div id="history"></div>
+
+<button class="action gray" onclick="closeModal()">
+Закрыть
+</button>
+
+</div>
+</div>
+
+
+<script>
+
+/* =========================
+   FIREBASE
+========================= */
+
+const firebaseConfig={
+ apiKey:"AIzaSyALevpdEgAaZofIk3IJXaZ2v-Rdx-TXhJE",
+ authDomain:"mtc-bs-map.firebaseapp.com",
+ databaseURL:"https://mtc-bs-map-default-rtdb.firebaseio.com",
+ projectId:"mtc-bs-map",
+ storageBucket:"mtc-bs-map.firebasestorage.app",
+ messagingSenderId:"692167313147",
+ appId:"1:692167313147:web:9cdda8dec24c74ddd6d25e"
+};
+
+firebase.initializeApp(firebaseConfig);
+
+const db=firebase.database();
+const bsRef=db.ref("pul10/base_stations");
+
+const initialStations={
+  "PL_77_6460": {
+    "number": "PL_77_6460",
+    "address": "г.о. Мытищи, перегон между ст. Шереметьевская и Шереметьево-2",
+    "contractor": "Паритет ООО",
+    "pool": "10(6)",
+    "quantity": 2,
+    "groups": 2,
+    "battery": "Ventura 170",
+    "lat": 55.98848343,
+    "lon": 37.46961594,
+    "placement": "Башня на земле",
+    "installation": "Контейнер на земле под АО",
+    "access_note": "шереметьево, гавно не подъехать.",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_575": {
+    "number": "PL_77_575",
+    "address": "г. Москва, ул. Западная, д. 4, стр. 10",
+    "contractor": "Паритет ООО",
+    "pool": 10,
+    "quantity": 4,
+    "groups": 4,
+    "battery": "Ventura 170",
+    "lat": 55.81586838,
+    "lon": 37.85877991,
+    "placement": "Металлическая конструкция на кровле здания",
+    "installation": "Помещение внутри здания",
+    "access_note": "Квест, хер попадёшь",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_5493": {
+    "number": "PL_77_5493",
+    "address": "г. Москва, ул. Скульптора Мухиной, д. 18/14",
+    "contractor": "Паритет ООО",
+    "pool": 10,
+    "quantity": 4,
+    "groups": 4,
+    "battery": "Ventura 170",
+    "lat": 55.63780594,
+    "lon": 37.33849335,
+    "placement": "Трубостойки на кровле здания",
+    "installation": "Помещение внутри здания",
+    "access_note": "",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_13134": {
+    "number": "PL_77_13134",
+    "address": "г. Москва, поселение Сосенское, Калужское ш., 22-й км., уч. 74/1",
+    "contractor": "Паритет ООО",
+    "pool": 10,
+    "quantity": 2,
+    "groups": 2,
+    "battery": "Ventura 170",
+    "lat": 55.594693,
+    "lon": 37.463985,
+    "placement": " ",
+    "installation": "Климатический шкаф на кровле здания",
+    "access_note": "",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_753": {
+    "number": "PL_77_753",
+    "address": "Волоколамский г.о., д. Судниково",
+    "contractor": "Паритет ООО",
+    "pool": "10(6)",
+    "quantity": 4,
+    "groups": 4,
+    "battery": "Ventura 170",
+    "lat": 55.8947258,
+    "lon": 36.02476501,
+    "placement": "Башня на земле",
+    "installation": "Помещение внутри здания",
+    "access_note": "Не открывается ездили несколько бригад",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_4803": {
+    "number": "PL_77_4803",
+    "address": "г.о. Солнечногорск, дп. Поварово, мкр. Поваровка",
+    "contractor": "Паритет ООО",
+    "pool": "10(8)",
+    "quantity": 2,
+    "groups": 2,
+    "battery": "Ventura 170",
+    "lat": 56.06530762,
+    "lon": 37.06810379,
+    "placement": "Труба промышленная",
+    "installation": "Контейнер на земле под АО",
+    "access_note": "Глобальный ремонт, нету подъезда, нужно проходить их инструктаж",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_4843": {
+    "number": "PL_77_4843",
+    "address": "г.о. Истра, д. Турово",
+    "contractor": "Паритет ООО",
+    "pool": "10(8)",
+    "quantity": 2,
+    "groups": 2,
+    "battery": "Ventura 170",
+    "lat": 55.90133667,
+    "lon": 37.10024261,
+    "placement": "Башня на земле",
+    "installation": "Контейнер на земле под АО",
+    "access_note": "",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_5575": {
+    "number": "PL_77_5575",
+    "address": "г.о. Красногорск, п. Петрово-Дальнее-2",
+    "contractor": "Паритет ООО",
+    "pool": "10(8)",
+    "quantity": 4,
+    "groups": 4,
+    "battery": "Ventura 170",
+    "lat": 55.75224304,
+    "lon": 37.1722908,
+    "placement": "Труба промышленная",
+    "installation": "Контейнер на земле под АО",
+    "access_note": "Квест, хер попадёшь, инструктажи",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_6027": {
+    "number": "PL_77_6027",
+    "address": "Истринский р-н, д. Первомайское",
+    "contractor": "Паритет ООО",
+    "pool": "10(8)",
+    "quantity": 2,
+    "groups": 2,
+    "battery": "Ventura 170",
+    "lat": 55.9497261,
+    "lon": 36.49784088,
+    "placement": "Башня на земле",
+    "installation": "Контейнер на земле под АО",
+    "access_note": "Нет ни проезда ни прохода, учётка устаревшие данные, территорию кто то захыватил",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_6148": {
+    "number": "PL_77_6148",
+    "address": "г.о. Истра, д. Давыдовское",
+    "contractor": "Паритет ООО",
+    "pool": "10(8)",
+    "quantity": 2,
+    "groups": 2,
+    "battery": "Ventura 170",
+    "lat": 55.85140991,
+    "lon": 36.80171967,
+    "placement": "Металлическая конструкция на кровле здания",
+    "installation": "Контейнер на кровле здания",
+    "access_note": "подъем по вертикальной лестнице, идеально втроем.",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_11380": {
+    "number": "PL_77_11380",
+    "address": "Можайский р-н, д. Михайловское",
+    "contractor": "Паритет ООО",
+    "pool": 10,
+    "quantity": 2,
+    "groups": 2,
+    "battery": "Ventura 170",
+    "lat": 55.473,
+    "lon": 36.1199,
+    "placement": "Башня на земле",
+    "installation": "Климатический шкаф на земле под АО",
+    "access_note": "подъезда нету, фермер выкупил землю, всё перепахано.",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_11504": {
+    "number": "PL_77_11504",
+    "address": "г.о. Солнечногорск, д. Есипово",
+    "contractor": "Паритет ООО",
+    "pool": 10,
+    "quantity": 2,
+    "groups": 2,
+    "battery": "Ventura 170",
+    "lat": 56.10058,
+    "lon": 37.10029,
+    "placement": "Мачта на кровле",
+    "installation": "Климатический шкаф на кровле здания",
+    "access_note": "Не открывается шкаф, ездили несколько раз.",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_11930": {
+    "number": "PL_77_11930",
+    "address": "Истринский р-н, д. Новодарьино",
+    "contractor": "Паритет ООО",
+    "pool": 10,
+    "quantity": 2,
+    "groups": 2,
+    "battery": "Ventura 170",
+    "lat": 55.8967470373,
+    "lon": 36.6405565506,
+    "placement": "Башня на земле",
+    "installation": "Климатический шкаф на земле под АО",
+    "access_note": "Забор от дороги, подъезда к бс нету, и подхода так же",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_12354": {
+    "number": "PL_77_12354",
+    "address": "Солнечногорский р-н, платная дорога М11, 36-й км.",
+    "contractor": "Паритет ООО",
+    "pool": 10,
+    "quantity": 2,
+    "groups": 2,
+    "battery": "Ventura 170",
+    "lat": 56.0027305904,
+    "lon": 37.2910179626,
+    "placement": "Труба металлическая обслуживаемая",
+    "installation": "Климатический шкаф на земле под АО",
+    "access_note": "Платная дорога, подъезд отсутствует, останавливаться на ртрассе нельзя.",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_013": {
+    "number": "PL_77_013",
+    "address": "г. Москва, ул. Малая полянка, д. 3",
+    "contractor": "Паритет ООО",
+    "pool": 10,
+    "quantity": 2,
+    "groups": 2,
+    "battery": "Ventura 170",
+    "lat": 55.73566055,
+    "lon": 37.61746216,
+    "placement": "Мачта на кровле",
+    "installation": "Помещение внутри здания",
+    "access_note": "",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_068": {
+    "number": "PL_77_068",
+    "address": "г. Москва, ул. Байкальская, д. 35",
+    "contractor": "Паритет ООО",
+    "pool": 10,
+    "quantity": 2,
+    "groups": 2,
+    "battery": "Ventura 170",
+    "lat": 55.81831741,
+    "lon": 37.81299973,
+    "placement": "Трубостойки на кровле здания",
+    "installation": "Контейнер на кровле здания",
+    "access_note": "",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_256": {
+    "number": "PL_77_256",
+    "address": "г. Москва, ул. Нагатинская, д. 34, стр. 1",
+    "contractor": "Паритет ООО",
+    "pool": 10,
+    "quantity": 2,
+    "groups": 2,
+    "battery": "Ventura 170",
+    "lat": 55.67709351,
+    "lon": 37.65996552,
+    "placement": "Трубостойки на стене здания/помещения",
+    "installation": "Контейнер на кровле здания",
+    "access_note": "",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_305": {
+    "number": "PL_77_305",
+    "address": "г. Москва, ул. Народного Ополчения, д. 33б",
+    "contractor": "Паритет ООО",
+    "pool": 10,
+    "quantity": 2,
+    "groups": 2,
+    "battery": "Ventura 170",
+    "lat": 55.7865715,
+    "lon": 37.48197556,
+    "placement": "Мачта на кровле",
+    "installation": "Контейнер на кровле здания",
+    "access_note": "",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_309": {
+    "number": "PL_77_309",
+    "address": "г. Москва, ул. Смольная, д. 2",
+    "contractor": "Паритет ООО",
+    "pool": 10,
+    "quantity": 2,
+    "groups": 2,
+    "battery": "Ventura 170",
+    "lat": 55.84448242,
+    "lon": 37.50114441,
+    "placement": "Трубостойки на кровле здания",
+    "installation": "Помещение на тех. этаже здания",
+    "access_note": "",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_315": {
+    "number": "PL_77_315",
+    "address": "г. Москва, ул. Енисейская, д. 2",
+    "contractor": "Паритет ООО",
+    "pool": 10,
+    "quantity": 2,
+    "groups": 2,
+    "battery": "Ventura 170",
+    "lat": 55.852005,
+    "lon": 37.66989517,
+    "placement": "Трубостойки на кровле здания",
+    "installation": "Выгородка в помещении",
+    "access_note": "",
+    "status": "new",
+    "archived": false
+  },
+  "PL_77_379": {
+    "number": "PL_77_379",
+    "address": "г. Москва, ул. Чертановская, д. 1А, к. 2",
+    "contractor": "Паритет ООО",
+    "pool": 10,
+    "quantity": 2,
+    "groups": 2,
+    "battery": "Ventura 170",
+    "lat": 55.63861847,
+    "lon": 37.6071167,
+    "placement": "Трубостойки на кровле здания",
+    "installation": "Контейнер на кровле здания",
+    "access_note": "",
+    "status": "new",
+    "archived": false
+  }
+};
+
+const ADMIN_PASSWORD="admin123";
+
+let isAdmin=false;
+let map;
+let om;
+let currentKey=null;
+let currentBs=null;
+
+
+/* =========================
+   СТАТУСЫ
+========================= */
+
+const presets={
+ new:"islands#blueIcon",
+ in_progress:"islands#yellowIcon",
+ problem:"islands#redIcon",
+ done:"islands#greenIcon"
+};
+
+const labels={
+ new:"Новая",
+ in_progress:"В работе",
+ problem:"Проблемная",
+ done:"Выполнено",
+ free_access:"Свободный доступ"
+};
+
+
+/* =========================
+   КАРТА
+========================= */
+
+if(!window.ymaps){document.getElementById("loadStatus").textContent="Яндекс Карты недоступны. Проверьте API-ключ и интернет.";} else ymaps.ready(()=>{
+
+ map=new ymaps.Map("map",{
+  center:[55.95,37.6],
+  zoom:10
+ });
+
+ om=new ymaps.ObjectManager({
+  clusterize:true,
+  gridSize:32
+ });
+
+ map.geoObjects.add(om);
+
+ om.objects.events.add("click",e=>{
+  openBs(e.get("objectId"));
+ });
+
+ initializePool();
+});
+
+
+function normalizedStatus(s){
+ return s==="free_access" ? "new" : (s||"new");
+}
+
+
+function validCoords(bs){
+ return Number.isFinite(parseFloat(bs.lat)) &&
+        Number.isFinite(parseFloat(bs.lon));
+}
+
+
+/* =========================
+   ЗАГРУЗКА БС
+========================= */
+
+async function initializePool(){
+ const status=document.getElementById("loadStatus");
+ try{
+  const snapshot=await bsRef.once("value");
+  const existing=snapshot.val()||{};
+   if(Object.keys(initialStations).some(k=>!existing[k])){
+    await bsRef.transaction(current=>{
+      current=current||{};
+      for(const [k,v] of Object.entries(initialStations)) if(!current[k]) current[k]=v;
+      return current;
+    });
+   }
+  loadData();
+ }catch(error){
+  status.textContent="Не удалось загрузить ПУЛ10. Проверьте подключение и доступ Firebase к pul10/base_stations.";
+  console.error(error);
+ }
+}
+
+let fitted=false;
+function loadData(){
+
+ bsRef.on("value",snap=>{
+
+  const data=snap.val()||{};
+  const features=[];
+  let activeTotal=0;
+
+  let c={
+   new:0,
+   in_progress:0,
+   problem:0,
+   done:0
+  };
+
+
+  Object.entries(data).forEach(([key,bs])=>{
+
+   /*
+      Архивные БС физически остаются
+      в Firebase, но на рабочей карте
+      больше не отображаются.
+   */
+
+   if(bs.archived===true) return;
+   activeTotal++;
+
+
+   let st=normalizedStatus(bs.status);
+
+   if(st==="free_access"){
+    st="new";
+   }
+
+
+   c[st]=(c[st]||0)+1;
+
+
+   if(!validCoords(bs)) return;
+
+
+   const short=(bs.number||key)
+       .replace("PL_77_","");
+
+
+   features.push({
+
+    type:"Feature",
+
+    id:key,
+
+    geometry:{
+     type:"Point",
+     coordinates:[
+      parseFloat(bs.lat),
+      parseFloat(bs.lon)
+     ]
+    },
+
+    properties:{
+     hintContent:
+      `${bs.number||key} - ${bs.address||""}`,
+     iconCaption:short
+    },
+
+    options:{
+     preset:presets[st]||presets.new,
+     iconCaptionMaxWidth:"200"
+    }
+
+   });
+
+  });
+
+
+  om.removeAll();
+  om.add({type:"FeatureCollection",features});
+ if(!fitted && features.length){ fitted=true; map.setBounds(ymaps.util.bounds.fromPoints(features.map(f=>f.geometry.coordinates)),{checkZoomRange:true,zoomMargin:50}); }
+
+
+  document.getElementById("total").textContent=activeTotal;
+
+
+  document.getElementById("nnew").textContent=c.new||0;
+  document.getElementById("nwork").textContent=c.in_progress||0;
+  document.getElementById("nproblem").textContent=c.problem||0;
+  document.getElementById("ndone").textContent=c.done||0;
+  document.getElementById("loadStatus").textContent="Firebase: данные загружены";
+
+ },error=>{
+  document.getElementById("loadStatus").textContent="Не удалось обновить данные ПУЛ10: "+error.message;
+ });
+
+}
+
+
+/* =========================
+   КАРТОЧКА БС
+========================= */
+
+async function openBs(key){
+
+ currentKey=key;
+
+ currentBs=
+  (await bsRef.child(key)
+   .once("value")).val();
+
+
+ if(!currentBs) return;
+
+
+ const st=normalizedStatus(currentBs.status);
+ const source=initialStations[key]||{};
+
+
+ document.getElementById("title").textContent=
+  `📋 ${currentBs.number||key}`;
+
+
+ document.getElementById("info").innerHTML=
+
+  `<b>📍 Адрес:</b> ${esc(currentBs.address||"—")}
+   <br>
+
+   <b>АКБ:</b> ${esc(source.battery||currentBs.battery||"—")}<br>
+    <b>Группы:</b> ${esc(source.quantity||currentBs.quantity||currentBs.groups||"—")}<br>
+    <b>Тип площадки:</b> ${esc(source.placement||"—")}<br>
+    <b>Аппаратная:</b> ${esc(source.installation||"—")}<br>
+    ${source.access_note ? `<b>Особенности доступа:</b> ${esc(source.access_note)}<br>` : ""}
+    <b>📊 Статус:</b> ${labels[st]||st}
+   <br>
+
+   <b>👷 Исполнитель:</b>
+   ${esc(currentBs.worker||"не назначен")}
+
+   ${
+    currentBs.problem
+     ?
+     `<br>
+      <b>⚠️ Проблема:</b>
+      ${esc(currentBs.problem)}`
+     :
+     ""
+   }`;
+
+
+ document.getElementById("actions").innerHTML="";
+
+
+ /* =========================
+    АДМИНИСТРАТОР
+ ========================= */
+
+ if(isAdmin){
+
+
+  if(st==="new"){
+
+   document.getElementById("actions").innerHTML+=`
+
+   <button
+    class="action yellow"
+    onclick="adminAssign()">
+
+    🟡 Назначить и перевести В работу
+
+   </button>`;
+
+  }
+
+
+  if(st==="in_progress" || st==="problem"){
+
+   document.getElementById("actions").innerHTML+=`
+
+   <button
+    class="action yellow"
+    onclick="adminReturnToWork()">
+
+    ↩️ Вернуть В работу / переназначить
+
+   </button>`;
+
+  }
+
+
+  if(st!=="new" && st!=="done"){
+
+   document.getElementById("actions").innerHTML+=`
+
+   <button
+    class="action btn-blue"
+    onclick="adminToNew()">
+
+    🔵 Вернуть в Новые
+
+   </button>`;
+
+  }
+
+
+  /*
+     ВЫПОЛНЕННАЯ БС.
+
+     Только администратор может
+     подтвердить и убрать её
+     с рабочей карты.
+  */
+
+  if(st==="done"){
+
+   document.getElementById("actions").innerHTML+=`
+
+   <div style="
+    padding:10px;
+    background:#dff0d8;
+    border-radius:5px;
+    margin:8px 0">
+
+    ✅ Монтажник отметил БС выполненной.
+    <br>
+    Проверьте результат перед архивированием.
+
+   </div>
+
+
+   <button
+    class="action green"
+    onclick="adminReturnDoneToWork()">
+
+    ↩️ Вернуть В работу
+
+   </button>
+
+
+   <button
+    class="action red"
+    onclick="adminArchiveDone()">
+
+    📦 Подтвердить выполнение и убрать с карты
+
+   </button>`;
+
+  }
+
+ }
+
+
+ /* =========================
+    МОНТАЖНИК
+ ========================= */
+
+ else if(st==="in_progress"){
+
+  document.getElementById("actions").innerHTML+=`
+
+  <button
+   class="action green"
+   onclick="workerDone()">
+
+   🟢 Выполнено
+
+  </button>
+
+
+  <button
+   class="action red"
+   onclick="workerProblem()">
+
+   🔴 Проблема
+
+  </button>`;
+
+ }
+
+
+ else if(st==="problem"){
+
+  document.getElementById("actions").innerHTML+=`
+
+  <div style="
+   padding:8px;
+   background:#fff3cd">
+
+   Проблемная БС.
+   Изменить статус обратно может
+   только администратор.
+
+  </div>`;
+
+ }
+
+
+ else if(st==="done"){
+
+  document.getElementById("actions").innerHTML+=`
+
+  <div style="
+   padding:10px;
+   background:#dff0d8;
+   border-radius:5px">
+
+   ✅ Выполнение отмечено.
+   <br>
+   Ожидается подтверждение администратора.
+
+  </div>`;
+
+ }
+
+
+ else{
+
+  document.getElementById("actions").innerHTML+=`
+
+  <div style="
+   padding:8px;
+   background:#eee">
+
+   БС ещё не назначена исполнителю.
+
+  </div>`;
+
+ }
+
+
+ renderHistory(currentBs.history||{});
+
+ document.getElementById("modal").classList.add("on");
+
+}
+
+
+/* =========================
+   ЗАКРЫТИЕ
+========================= */
+
+function closeModal(){
+
+ document.getElementById("modal").classList.remove("on");
+
+ currentKey=null;
+ currentBs=null;
+
+}
+
+
+/* =========================
+   ЗАЩИТА HTML
+========================= */
+
+function esc(v){
+
+ return String(v).replace(
+  /[&<>"']/g,
+  m=>({
+   "&":"&amp;",
+   "<":"&lt;",
+   ">":"&gt;",
+   '"':"&quot;",
+   "'":"&#39;"
+  }[m])
+ );
+
+}
+
+
+/* =========================
+   ИСТОРИЯ
+========================= */
+
+function renderHistory(h){
+
+ const arr=
+  Object.values(h||{})
+   .sort(
+    (a,b)=>
+     (Number(b.timestamp)||Date.parse(b.timestamp)||0)-(Number(a.timestamp)||Date.parse(a.timestamp)||0)
+   );
+
+
+ document.getElementById("history").innerHTML=
+  arr.length
+  ?
+  arr.map(x=>
+
+   `<div class="history">
+
+    <b>${esc(x.datetime||"")}</b>
+    —
+    ${esc(x.actor||"")}
+
+    <br>
+
+    ${esc(labels[x.from]||x.from||"—")}
+
+    →
+
+    <b>
+    ${esc(labels[x.to]||x.to||"")}
+    </b>
+
+    ${
+     x.note
+      ?
+      `<br>${esc(x.note)}`
+      :
+      ""
+    }
+
+   </div>`
+
+  ).join("")
+
+  :
+
+  "Истории пока нет";
+
+}
+
+
+/* =========================
+   ВРЕМЯ
+========================= */
+
+function now(){
+
+ const d=new Date();
+
+ return{
+  datetime:d.toLocaleString("ru-RU"),
+  timestamp:d.toISOString()
+ };
+
+}
+
+
+/* =========================
+   ИЗМЕНЕНИЕ СТАТУСА
+========================= */
+
+async function writeChange(
+ to,
+ actor,
+ note="",
+ extra={}
+){
+
+ const from=
+  normalizedStatus(currentBs.status);
+
+ const t=now();
+
+ const ref=
+  bsRef.child(currentKey);
+
+
+ const upd={
+  status:to,
+  ...extra
+ };
+
+
+ const hk=
+  ref.child("history")
+     .push().key;
+
+
+ upd[`history/${hk}`]={
+  from,
+  to,
+  actor,
+  note,
+  datetime:t.datetime,
+  timestamp:t.timestamp
+ };
+
+
+ try { await ref.update(upd); } catch(e) { alert("Ошибка записи Firebase: "+e.message); return; }
+
+ closeModal();
+
+}
+
+
+/* =========================
+   АДМИН: НАЗНАЧИТЬ
+========================= */
+
+async function adminAssign(){
+
+ if(!isAdmin)
+  return alert("Только администратор.");
+
+
+ const worker=
+  prompt(
+   "ФИО назначенного исполнителя:",
+   ""
+  );
+
+
+ if(!worker || !worker.trim())
+  return alert("ФИО обязательно.");
+
+
+ await writeChange(
+
+  "in_progress",
+
+  "Администратор",
+
+  `Назначен исполнитель: ${worker.trim()}`,
+
+  {
+   worker:worker.trim(),
+   problem:"",
+   archived:false,
+   started_date:now().datetime
+  }
+
+ );
+
+}
+
+
+/* =========================
+   АДМИН: ВЕРНУТЬ В РАБОТУ
+========================= */
+
+async function adminReturnToWork(){
+
+ if(!isAdmin)
+  return alert("Только администратор.");
+
+
+ const worker=
+  prompt(
+   "ФИО исполнителя:",
+   currentBs.worker||""
+  );
+
+
+ if(!worker || !worker.trim())
+  return alert("ФИО обязательно.");
+
+
+ await writeChange(
+
+  "in_progress",
+
+  "Администратор",
+
+  `Возврат/переназначение: ${worker.trim()}`,
+
+  {
+   worker:worker.trim(),
+   problem:"",
+   archived:false,
+   started_date:now().datetime
+  }
+
+ );
+
+}
+
+
+/* =========================
+   DONE → В РАБОТУ
+========================= */
+
+async function adminReturnDoneToWork(){
+
+ if(!isAdmin)
+  return alert("Только администратор.");
+
+
+ if(
+  normalizedStatus(currentBs.status)
+  !=="done"
+ ){
+  return alert(
+   "БС не находится в статусе Выполнено."
+  );
+ }
+
+
+ if(!confirm(
+  "Вернуть выполненную БС обратно в работу?"
+ )) return;
+
+
+ await writeChange(
+
+  "in_progress",
+
+  "Администратор",
+
+  "Выполнение не подтверждено. БС возвращена в работу.",
+
+  {
+   archived:false,
+   completed_date:null
+  }
+
+ );
+
+}
+
+
+/* =========================
+   АДМИН: В НОВЫЕ
+========================= */
+
+async function adminToNew(){
+
+ if(!isAdmin)
+  return alert("Только администратор.");
+
+
+ if(!confirm(
+  "Вернуть БС в статус Новая?"
+ )) return;
+
+
+ await writeChange(
+
+  "new",
+
+  "Администратор",
+
+  "Возврат в Новые",
+
+  {
+   worker:"",
+   problem:"",
+   archived:false
+  }
+
+ );
+
+}
+
+
+/* =========================
+   МОНТАЖНИК: ВЫПОЛНЕНО
+========================= */
+
+async function workerDone(){
+
+ if(
+  normalizedStatus(currentBs.status)
+  !=="in_progress"
+ ){
+  return alert(
+   "Этот переход недоступен."
+  );
+ }
+
+
+ const worker=currentBs.worker||"";
+
+
+ if(!worker)
+  return alert(
+   "У БС не назначен исполнитель. Обратитесь к администратору."
+  );
+
+
+ if(!confirm(
+  `Подтвердить выполнение?\nИсполнитель: ${worker}`
+ )) return;
+
+
+ /*
+    ВАЖНО:
+
+    БС НЕ УДАЛЯЕТСЯ.
+
+    Она получает status=done
+    и становится зеленой.
+ */
+
+
+ await writeChange(
+
+  "done",
+
+  worker,
+
+  "Работы выполнены. Ожидается подтверждение администратора.",
+
+  {
+   archived:false,
+   completed_date:now().datetime
+  }
+
+ );
+
+}
+
+
+/* =========================
+   МОНТАЖНИК: ПРОБЛЕМА
+========================= */
+
+async function workerProblem(){
+
+ if(
+  normalizedStatus(currentBs.status)
+  !=="in_progress"
+ ){
+  return alert(
+   "Этот переход недоступен."
+  );
+ }
+
+
+ const worker=currentBs.worker||"";
+
+
+ if(!worker)
+  return alert(
+   "У БС не назначен исполнитель. Обратитесь к администратору."
+  );
+
+
+ let reason="";
+
+
+ while(!reason.trim()){
+
+  reason=prompt(
+   "ОБЯЗАТЕЛЬНО опишите проблему:",
+   ""
+  );
+
+
+  if(reason===null) return;
+
+
+  if(!reason.trim())
+   alert(
+    "Без описания проблемы статус не изменится."
+   );
+
+ }
+
+
+ await writeChange(
+
+  "problem",
+
+  worker,
+
+  `Проблема: ${reason.trim()}`,
+
+  {
+   problem:reason.trim(),
+   problem_date:now().datetime
+  }
+
+ );
+
+}
+
+
+/* =========================
+   АРХИВАЦИЯ
+
+   НИКАКОГО remove()
+========================= */
+
+async function adminArchiveDone(){
+
+ if(!isAdmin)
+  return alert("Только администратор.");
+
+
+ if(
+  normalizedStatus(currentBs.status)
+  !=="done"
+ ){
+  return alert(
+   "Архивировать можно только выполненную БС."
+  );
+ }
+
+
+ if(!confirm(
+
+  `Подтвердить выполнение?\n\n` +
+
+  `БС: ${currentBs.number||currentKey}\n` +
+
+  `Исполнитель: ${currentBs.worker||"—"}\n\n` +
+
+  `БС исчезнет с рабочей карты,\n` +
+
+  `НО останется в Firebase и истории.`
+
+ )) return;
+
+
+ const t=now();
+
+ const ref=
+  bsRef.child(currentKey);
+
+
+ const hk=
+  ref.child("history")
+     .push().key;
+
+
+ /*
+    Здесь НЕТ remove().
+
+    Запись сохраняется целиком.
+ */
+
+
+ await ref.update({
+
+  archived:true,
+
+  archived_date:t.datetime,
+
+  archived_timestamp:t.timestamp,
+
+  archived_by:"Администратор",
+
+  [`history/${hk}`]:{
+
+   from:"done",
+   to:"archived",
+
+   actor:"Администратор",
+
+   note:
+    "Выполнение подтверждено. БС убрана с рабочей карты и сохранена в архиве.",
+
+   datetime:t.datetime,
+
+   timestamp:t.timestamp
+
+  }
+
+ });
+
+
+ closeModal();
+
+}
+
+
+/* =========================
+   АДМИН
+========================= */
+
+function toggleAdmin(){
+
+ if(isAdmin){
+
+  isAdmin=false;
+
+  document.getElementById("adminBtn").textContent=
+   "🔑 Войти как админ";
+
+  document.getElementById("adminBtn").classList.remove("on");
+
+  return;
+
+ }
+
+
+ const p=
+  prompt("Пароль администратора:");
+
+
+ if(p===ADMIN_PASSWORD){
+
+  isAdmin=true;
+
+  document.getElementById("adminBtn").textContent=
+   "🔓 Выйти из админа";
+
+  document.getElementById("adminBtn").classList.add("on");
+
+ }
+
+ else if(p!==null){
+
+  alert("Неверный пароль");
+
+ }
+
+}
+
+
+/* =========================
+   СБРОС ВИДА
+========================= */
+
+function resetView(){
+
+ map.setCenter(
+  [55.95,37.6],
+  10
+ );
+
+}
+
+</script>
+
+</body>
+</html>
